@@ -1,5 +1,13 @@
 // ============================================================
-// Finnish Countryside Map - 64x64 grid, 16x16 tiles
+// Tildan peli — Nurkkila, Salo
+// 64x64 grid, 16x16 tiles
+//
+// Map modelled after the real Nurkkila countryside:
+//  - Kemiöntie (tie 183) crossing the south part
+//  - Nurkkilantie running north through the village
+//  - Central farm cluster, greenhouses in the southwest,
+//    big fields and forests all around
+//  - Tilda's home in the big field (the map pin!)
 // ============================================================
 const MAP_COLS = 64;
 const MAP_ROWS = 64;
@@ -9,8 +17,40 @@ const T = TILES; // alias for tile indices
 // Tiles that block player movement
 const COLLISION_TILES = new Set([
     T.FOREST, T.DENSE_FOREST, T.BUILDING_RED, T.BUILDING_GREY,
-    T.WATER, T.BUILDING_RED_ROOF, T.BUILDING_GREY_ROOF, T.FOREST_EDGE
+    T.WATER, T.BUILDING_RED_ROOF, T.BUILDING_GREY_ROOF, T.FOREST_EDGE,
+    T.GREENHOUSE,
 ]);
+
+// Tilda's home — where the player starts
+const HOME = { x: 13, y: 13 };
+
+// Named places shown as a banner when Tilda walks in.
+// Checked in order: first match wins.
+const ZONES = [
+    { name: 'Koti', x: 10, y: 10, w: 8, h: 6 },
+    { name: 'Mansikkapelto', x: 25, y: 15, w: 10, h: 5 },
+    { name: 'Nurkkilan tila', x: 19, y: 30, w: 25, h: 12 },
+    { name: 'Kasvihuoneet', x: 3, y: 54, w: 12, h: 6 },
+    { name: 'Nurkkilantie', x: 21, y: 5, w: 10, h: 44 },
+    { name: 'Kemiöntie 183', x: 0, y: 49, w: 64, h: 5 },
+];
+
+// Collectible strawberries [gridX, gridY]
+const STRAWBERRIES = [
+    [27, 16], [30, 17], [32, 16], [28, 18], // mansikkapelto
+    [8, 9],                                 // home field
+    [45, 15],                               // NE plowed field
+    [10, 27],                               // west plowed field
+    [44, 35],                               // orchard by the farm
+    [24, 45],                               // field south of the farm
+    [6, 55],                                // greenhouse yard
+];
+
+// Road geometry shared by map building
+// Kemiöntie climbs gently from SW to NE like on the real map
+const kemiontieRow = (c) => (c <= 20 ? 52 : c <= 40 ? 51 : 50);
+// Nurkkilantie runs north-south, swinging east near the farm
+const nurkkilantieCol = (r) => (r < 22 ? 22 : r < 27 ? 22 + (r - 21) : 28);
 
 // ============================================================
 // PHASE 1: BASE TERRAIN LAYOUT
@@ -28,326 +68,172 @@ function createGroundMap() {
     };
 
     // ==========================================================
-    // TOP SECTION (rows 0-20)
+    // FOREST FRAME (like the aerial photo: woods on every edge)
     // ==========================================================
+    fill(0, 0, 64, 5, T.DENSE_FOREST);       // top edge
+    fill(44, 0, 20, 10, T.DENSE_FOREST);     // deep NE corner woods
+    fill(0, 5, 3, 55, T.DENSE_FOREST);       // west edge
+    fill(56, 10, 8, 14, T.DENSE_FOREST);     // east edge upper
+    fill(60, 24, 4, 36, T.DENSE_FOREST);     // east edge lower
+    fill(0, 60, 64, 4, T.DENSE_FOREST);      // bottom edge
 
-    // Top-left quadrant: forest patches + large open fields (Lehtimäki area)
-    // Dense forest along top and left edges
-    fill(0, 0, 64, 2, T.DENSE_FOREST);
-    fill(0, 0, 2, 22, T.DENSE_FOREST);
-    fill(60, 0, 4, 20, T.DENSE_FOREST);
-
-    // Forest edge transitions
-    fill(2, 2, 1, 18, T.FOREST_EDGE);
-    fill(59, 2, 1, 18, T.FOREST_EDGE);
-    fill(2, 2, 58, 1, T.FOREST_EDGE);
-
-    // Large open cultivated fields top-left (Lehtimäki)
-    fill(4, 4, 24, 16, T.FIELD_GRASS);
-
-    // Open meadow patches in upper-left
-    fill(6, 5, 8, 4, T.GRASS_PLAIN);
-    fill(18, 6, 8, 5, T.GRASS_PLAIN);
-
-    // Forest patches within upper-left area
-    fill(3, 10, 3, 5, T.FOREST);
-    fill(14, 3, 3, 4, T.FOREST);
-
-    // Top-right quadrant: mix of forest and fields (Uusitalo area)
-    // Dense forest along right edge
-    fill(55, 3, 4, 18, T.DENSE_FOREST);
-    fill(52, 3, 3, 8, T.FOREST);
-
-    // Open fields upper-right
-    fill(35, 4, 16, 12, T.FIELD_GRASS);
-    fill(38, 5, 10, 6, T.GRASS_PLAIN);
-
-    // Forest band separating upper quadrants
-    fill(28, 3, 6, 14, T.FOREST);
-    fill(27, 5, 2, 10, T.FOREST_EDGE);
-    fill(34, 5, 2, 10, T.FOREST_EDGE);
-
-    // More forest patches upper-right
-    fill(48, 4, 4, 6, T.FOREST);
-    fill(45, 10, 6, 5, T.FOREST);
-    fill(51, 8, 3, 5, T.DENSE_FOREST);
+    // Transitions
+    fill(3, 5, 41, 1, T.FOREST);
+    fill(3, 6, 41, 1, T.FOREST_EDGE);
+    fill(44, 10, 12, 1, T.FOREST);
+    fill(44, 11, 12, 1, T.FOREST_EDGE);
+    fill(3, 5, 1, 50, T.FOREST);
+    fill(55, 12, 1, 12, T.FOREST);
+    fill(59, 24, 1, 26, T.FOREST);
+    fill(0, 59, 64, 1, T.FOREST);
 
     // ==========================================================
-    // MIDDLE SECTION (rows 20-44)
+    // NORTH: big open field with Tilda's home (the map pin)
     // ==========================================================
+    fill(4, 7, 31, 13, T.FIELD_GRASS);
+    fill(8, 9, 16, 8, T.GRASS_PLAIN);
+    fill(25, 15, 10, 5, T.GRASS_PLAIN);      // strawberry meadow
 
-    // Center-left: Large brownish cleared/logged area (Kuusela hatched zone)
-    fill(6, 22, 18, 18, T.CLEARED_LAND);
-    // Irregular edges
-    fill(5, 24, 1, 14, T.CLEARED_LAND);
-    fill(4, 26, 1, 10, T.CLEARED_LAND);
-    fill(24, 24, 2, 14, T.CLEARED_LAND);
-    fill(8, 20, 14, 2, T.CLEARED_LAND);
-    fill(8, 40, 12, 2, T.CLEARED_LAND);
-
-    // Forest west of cleared area
-    fill(2, 20, 4, 20, T.FOREST);
-    fill(0, 20, 2, 22, T.DENSE_FOREST);
-    fill(2, 40, 3, 5, T.FOREST_EDGE);
-
-    // Orchard/garden near Kuusela (hatched area on topo map)
-    fill(10, 34, 6, 4, T.ORCHARD);
-
-    // Center: Building cluster area (Leppälä) - open yard/fields
-    fill(26, 24, 12, 10, T.GRASS_PLAIN);
-    fill(26, 34, 10, 8, T.FIELD_GRASS);
-
-    // Center-right: Open fields and scattered forest
-    fill(40, 20, 20, 12, T.FIELD_GRASS);
-    fill(42, 22, 8, 6, T.GRASS_PLAIN);
-    fill(52, 22, 6, 8, T.FIELD_GRASS);
-
-    // Forest patches middle section
-    fill(38, 20, 3, 4, T.FOREST);
-    fill(50, 20, 4, 3, T.FOREST);
-    fill(56, 20, 4, 10, T.DENSE_FOREST);
-    fill(60, 20, 4, 24, T.DENSE_FOREST);
-
-    // Lower middle forests
-    fill(40, 32, 4, 4, T.FOREST);
-    fill(50, 28, 5, 5, T.FOREST);
-    fill(46, 34, 3, 4, T.FOREST_EDGE);
-
-    // Right side transition
-    fill(55, 30, 5, 14, T.FOREST);
-    fill(58, 26, 2, 8, T.DENSE_FOREST);
+    // Tree line south of the home field (gap at cols 8-9, road carves its own)
+    fill(4, 20, 4, 2, T.FOREST);
+    fill(10, 20, 25, 2, T.FOREST);
 
     // ==========================================================
-    // BOTTOM SECTION (rows 44-64)
+    // PLOWED FIELDS (the brown patches on the photo)
     // ==========================================================
+    fill(40, 12, 15, 8, T.CLEARED_LAND);     // NE plowed field
+    fill(5, 24, 14, 8, T.CLEARED_LAND);      // west plowed field
+    fill(6, 32, 10, 2, T.CLEARED_LAND);
 
-    // Large open fields bottom-left
-    fill(2, 44, 16, 8, T.FIELD_GRASS);
-    fill(4, 46, 10, 5, T.GRASS_PLAIN);
+    // ==========================================================
+    // MIDDLE: meadows and forest patches around the village
+    // ==========================================================
+    fill(36, 22, 14, 5, T.GRASS_PLAIN);
+    fill(46, 28, 6, 4, T.FOREST);
+    fill(12, 36, 5, 3, T.FOREST);
+    fill(50, 32, 5, 5, T.FOREST);
+    fill(54, 40, 6, 6, T.FOREST);
+    fill(5, 38, 5, 4, T.FOREST);
 
-    // Large open fields bottom-right
-    fill(42, 46, 16, 10, T.FIELD_GRASS);
-    fill(44, 48, 10, 6, T.GRASS_PLAIN);
+    // Fields between the farm and Kemiöntie
+    fill(8, 43, 14, 6, T.GRASS_PLAIN);
 
-    // Bottom center - mixed fields
-    fill(20, 44, 20, 6, T.GRASS_PLAIN);
-    fill(22, 56, 14, 5, T.FIELD_GRASS);
-
-    // Forest patches bottom section
-    fill(0, 42, 2, 22, T.DENSE_FOREST);
-    fill(2, 44, 2, 4, T.FOREST);
-    fill(60, 44, 4, 20, T.DENSE_FOREST);
-    fill(56, 44, 4, 10, T.FOREST);
-    fill(18, 56, 4, 4, T.FOREST);
-    fill(38, 56, 4, 4, T.FOREST);
-
-    // Dense forest bottom edges
-    fill(0, 60, 64, 4, T.DENSE_FOREST);
-    fill(0, 58, 6, 2, T.DENSE_FOREST);
-    fill(58, 58, 6, 2, T.DENSE_FOREST);
-
-    // Bottom edge forest transitions
-    fill(6, 58, 52, 2, T.FOREST);
-    fill(2, 56, 4, 2, T.FOREST_EDGE);
-    fill(56, 56, 4, 2, T.FOREST_EDGE);
-
-    // Scattered forest in lower middle
-    fill(14, 48, 4, 3, T.FOREST_EDGE);
-    fill(34, 50, 4, 3, T.FOREST);
+    // ==========================================================
+    // SOUTH OF KEMIÖNTIE
+    // ==========================================================
+    fill(50, 53, 8, 5, T.GRASS_PLAIN);
+    fill(16, 56, 6, 3, T.FOREST);
+    fill(36, 57, 6, 2, T.FOREST);
 
     // ==========================================================
     // PHASE 2: ROAD NETWORK
     // ==========================================================
 
-    // --- Main road "Skotlannintie" running east-west around rows 52-53 ---
-    for (let c = 8; c < 56; c++) {
-        // Slight curve: dips south around col 30-40
-        let r = 52;
-        if (c >= 20 && c <= 24) r = 52;
-        else if (c >= 25 && c <= 35) r = 53;
-        else if (c >= 36 && c <= 42) r = 52;
+    // --- Kemiöntie (tie 183), paved, west to east ---
+    for (let c = 0; c < MAP_COLS; c++) {
+        const r = kemiontieRow(c);
         m[r][c] = T.ROAD_PAVED;
         m[r + 1][c] = T.ROAD_PAVED;
     }
 
-    // --- Secondary road going north from Skotlannintie intersection ---
-    // Goes north from around col 24-25, row 52 up through center to Lehtimäki/Uusitalo
-    for (let r = 3; r < 53; r++) {
-        // Slight curve: weaves through terrain
-        let c = 24;
-        if (r < 10) c = 26;
-        else if (r < 15) c = 25;
-        else if (r < 25) c = 24;
-        else if (r < 35) c = 25;
-        else if (r < 45) c = 24;
-        else c = 24;
-        m[r][c] = T.ROAD_PAVED;
-        m[r][c + 1] = T.ROAD_PAVED;
-    }
-
-    // --- Minor road branching east to building clusters (Tapiola area) ---
-    for (let c = 26; c < 42; c++) {
-        let r = 40;
+    // --- Nurkkilantie, gravel, from Kemiöntie north through the village ---
+    for (let r = 5; r <= 50; r++) {
+        const c = nurkkilantieCol(r);
         m[r][c] = T.ROAD_DIRT;
+        m[r][c + 1] = T.ROAD_DIRT;
     }
 
-    // --- Minor road branching west to Kuusela/Leppälä (location 3) ---
-    for (let c = 14; c < 25; c++) {
-        m[38][c] = T.ROAD_DIRT;
-    }
+    // --- Driveway from Nurkkilantie to Tilda's home ---
+    for (let c = 17; c <= 21; c++) m[14][c] = T.ROAD_DIRT;
 
-    // --- Minor road to Lehtimäki farm (location 5) at top ---
-    for (let c = 12; c < 27; c++) {
-        m[6][c] = T.ROAD_DIRT;
-    }
+    // --- Field track east to the NE farm, along the strawberry meadow ---
+    for (let c = 24; c <= 47; c++) m[19][c] = T.ROAD_DIRT;
 
-    // --- Minor road NE to Uusitalo (location 4) ---
-    for (let r = 4; r < 12; r++) {
-        let c = Math.round(26 + (55 - 26) * (12 - r) / 12);
-        c = Math.min(c, 55);
-        m[r][c] = T.ROAD_DIRT;
-        // Road is only 1 tile wide for minor
-    }
-    // Extend E-W portion near location 4
-    for (let c = 48; c < 56; c++) {
-        m[6][c] = T.ROAD_DIRT;
-    }
+    // --- Greenhouse road south from Kemiöntie ---
+    for (let r = 54; r <= 57; r++) m[r][14] = T.ROAD_DIRT;
 
-    // --- Access road to buildings south of Skotlannintie ---
-    // Small spur south from Skotlannintie to location 1
-    for (let r = 54; r < 58; r++) {
-        m[r][30] = T.ROAD_DIRT;
-    }
-
-    // --- Minor road west from junction to Alastalo area ---
-    for (let c = 8; c < 20; c++) {
-        m[48][c] = T.ROAD_DIRT;
-    }
-
-    // --- Small spur to location 8 (larger barn) ---
-    for (let r = 46; r < 52; r++) {
-        m[r][40] = T.ROAD_DIRT;
-    }
+    // --- Driveway to the house south of Kemiöntie ---
+    m[52][47] = T.ROAD_DIRT;
+    m[53][47] = T.ROAD_DIRT;
 
     // ==========================================================
-    // PHASE 3: BUILDINGS & STRUCTURES
+    // PHASE 3: BUILDINGS & YARDS
     // ==========================================================
 
-    // --- Location 1 (~col 30, row 55): Buildings near Skotlannintie, south side ---
-    fill(29, 55, 3, 2, T.BUILDING_RED);
-    fill(29, 54, 3, 1, T.BUILDING_RED_ROOF);
-    set(30, 57, T.YARD);
-    fill(33, 55, 2, 2, T.BUILDING_GREY);
-    fill(33, 54, 2, 1, T.BUILDING_GREY_ROOF);
-    fill(29, 57, 6, 1, T.YARD);
+    // --- Tilda's home (the yellow pin on the map!) ---
+    fill(12, 11, 3, 2, T.BUILDING_RED);
+    fill(12, 10, 3, 1, T.BUILDING_RED_ROOF);
+    set(13, 12, T.DOOR);
+    fill(11, 13, 6, 2, T.YARD);
 
-    // --- Location 2 (~col 28, row 44): Small buildings along the road ---
-    fill(27, 44, 2, 2, T.BUILDING_RED);
-    fill(27, 43, 2, 1, T.BUILDING_RED_ROOF);
-    set(28, 46, T.DOOR);
-    fill(27, 46, 3, 1, T.YARD);
+    // --- Nurkkila farm, west side: long machine hall ---
+    fill(20, 36, 6, 2, T.BUILDING_GREY);
+    fill(20, 35, 6, 1, T.BUILDING_GREY_ROOF);
+    fill(20, 38, 8, 1, T.YARD);
 
-    // --- Location 3 (~col 18, row 38): Red building cluster (Kuusela/Leppälä) ---
-    // Main farmhouse
-    fill(16, 37, 4, 3, T.BUILDING_RED);
-    fill(16, 36, 4, 1, T.BUILDING_RED_ROOF);
-    set(18, 40, T.DOOR);
-    // Barn
-    fill(21, 37, 3, 2, T.BUILDING_RED);
-    fill(21, 36, 3, 1, T.BUILDING_RED_ROOF);
-    // Yard
-    fill(16, 40, 8, 1, T.YARD);
-    fill(20, 38, 1, 2, T.YARD);
+    // --- Nurkkila farm, east side: farmhouse, barn, shed ---
+    fill(32, 32, 4, 2, T.BUILDING_RED);
+    fill(32, 31, 4, 1, T.BUILDING_RED_ROOF);
+    set(33, 33, T.DOOR);
+    fill(37, 31, 3, 3, T.BUILDING_GREY);
+    fill(37, 30, 3, 1, T.BUILDING_GREY_ROOF);
+    fill(30, 34, 9, 2, T.YARD);
+    fill(33, 38, 3, 2, T.BUILDING_RED);
+    fill(33, 37, 3, 1, T.BUILDING_RED_ROOF);
+    set(34, 39, T.DOOR);
 
-    // --- Location 4 (~col 55, row 8): Buildings at northeast edge (Uusitalo) ---
-    fill(53, 7, 3, 2, T.BUILDING_RED);
-    fill(53, 6, 3, 1, T.BUILDING_RED_ROOF);
-    fill(53, 9, 4, 1, T.YARD);
-    fill(57, 7, 2, 2, T.BUILDING_GREY);
-    fill(57, 6, 2, 1, T.BUILDING_GREY_ROOF);
+    // --- NE farm at the end of the field track ---
+    fill(48, 16, 3, 2, T.BUILDING_RED);
+    fill(48, 15, 3, 1, T.BUILDING_RED_ROOF);
+    set(49, 17, T.DOOR);
+    fill(47, 18, 5, 2, T.YARD);
 
-    // --- Location 5 (~col 16, row 4): Farm buildings at top (Lehtimäki) ---
-    fill(14, 4, 3, 2, T.BUILDING_RED);
-    fill(14, 3, 3, 1, T.BUILDING_RED_ROOF);
-    fill(18, 4, 2, 2, T.BUILDING_GREY);
-    fill(18, 3, 2, 1, T.BUILDING_GREY_ROOF);
-    fill(14, 6, 7, 1, T.YARD);
+    // --- Greenhouses (the long white buildings, SW corner) ---
+    fill(4, 54, 9, 1, T.GREENHOUSE);
+    fill(4, 55, 9, 1, T.YARD);
+    fill(4, 56, 9, 1, T.GREENHOUSE);
+    fill(4, 57, 9, 1, T.YARD);
+    fill(4, 58, 8, 1, T.GREENHOUSE);
+    fill(13, 54, 1, 5, T.YARD);
 
-    // --- Location 6 (~col 14, row 18): Structure in fields, top-left area ---
-    fill(13, 17, 2, 2, T.BUILDING_RED);
-    fill(13, 16, 2, 1, T.BUILDING_RED_ROOF);
-    fill(13, 19, 3, 1, T.YARD);
-
-    // --- Location 7 (~col 30, row 52): Near the road ---
-    fill(29, 50, 2, 2, T.BUILDING_RED);
-    fill(29, 49, 2, 1, T.BUILDING_RED_ROOF);
-    fill(29, 52, 3, 1, T.YARD);
-
-    // --- Location 8 (~col 40, row 48): Larger structure/hall (grey building) ---
-    fill(38, 47, 5, 3, T.BUILDING_GREY);
-    fill(38, 46, 5, 1, T.BUILDING_GREY_ROOF);
-    set(40, 50, T.DOOR);
-    fill(38, 50, 5, 1, T.YARD);
-
-    // --- Location 9 (~col 38, row 52): Near Skotlannintie (player start) ---
-    fill(37, 51, 3, 2, T.BUILDING_RED);
-    fill(37, 50, 3, 1, T.BUILDING_RED_ROOF);
-    fill(37, 53, 3, 1, T.YARD);
-
-    // --- Location 10 (~col 32, row 40): Buildings with yard area ---
-    fill(31, 39, 3, 2, T.BUILDING_RED);
-    fill(31, 38, 3, 1, T.BUILDING_RED_ROOF);
-    fill(35, 39, 2, 2, T.BUILDING_GREY);
-    fill(35, 38, 2, 1, T.BUILDING_GREY_ROOF);
-    fill(31, 41, 6, 2, T.YARD);
+    // --- House south of Kemiöntie ---
+    fill(44, 54, 3, 2, T.BUILDING_RED);
+    fill(44, 53, 3, 1, T.BUILDING_RED_ROOF);
+    set(45, 55, T.DOOR);
+    fill(44, 56, 4, 1, T.YARD);
+    set(47, 54, T.YARD);
+    set(47, 55, T.YARD);
 
     // ==========================================================
     // PHASE 4: DETAILS & POLISH
     // ==========================================================
 
-    // --- Stream/water along western edge ---
-    for (let r = 8; r < 50; r++) {
-        let c = 3;
-        if (r >= 15 && r <= 25) c = 4;
-        if (r >= 30 && r <= 38) c = 3;
-        if (r >= 42) c = 4;
-        // Only place water where there isn't a building or road
-        if (m[r][c] === T.FIELD_GRASS || m[r][c] === T.GRASS_PLAIN ||
-            m[r][c] === T.FOREST || m[r][c] === T.FOREST_EDGE ||
-            m[r][c] === T.DENSE_FOREST) {
-            m[r][c] = T.WATER;
+    // Orchard next to the farm
+    fill(42, 33, 5, 4, T.ORCHARD);
+
+    // Flowers around Tilda's home and in the meadows
+    const flowerSpots = [
+        [10, 12], [16, 12], [10, 14], [15, 12],
+        [9, 11], [17, 13],
+        [12, 16], [20, 12], [26, 17], [33, 18],
+        [38, 24], [44, 24], [12, 45], [52, 54],
+    ];
+    for (const [fx, fy] of flowerSpots) {
+        if (m[fy][fx] === T.FIELD_GRASS || m[fy][fx] === T.GRASS_PLAIN || m[fy][fx] === T.YARD) {
+            set(fx, fy, T.FLOWERS);
         }
     }
 
-    // --- Tree clusters along field boundaries ---
-    // North field boundaries
-    for (let c = 8; c < 24; c += 3) {
-        if (m[20][c] === T.FIELD_GRASS || m[20][c] === T.GRASS_PLAIN)
-            set(c, 20, T.FOREST_EDGE);
-    }
-    // East field boundary mid section
-    for (let r = 22; r < 40; r += 3) {
-        if (m[r][38] === T.FIELD_GRASS || m[r][38] === T.GRASS_PLAIN)
-            set(38, r, T.FOREST_EDGE);
-    }
-    // Scattered trees along Skotlannintie
-    for (let c = 10; c < 50; c += 5) {
-        if (m[51][c] === T.FIELD_GRASS || m[51][c] === T.GRASS_PLAIN)
-            set(c, 51, T.FOREST_EDGE);
-        if (m[55][c] === T.FIELD_GRASS || m[55][c] === T.GRASS_PLAIN)
-            set(c, 55, T.FOREST_EDGE);
-    }
-
-    // --- Additional scattered trees in open fields ---
+    // Scattered single trees in open fields
     const treePlacements = [
-        [8, 8], [12, 12], [20, 10], [10, 15], [22, 14],
-        [36, 6], [42, 8], [46, 14], [44, 26], [48, 36],
-        [32, 48], [16, 50], [8, 52], [46, 52], [52, 48],
-        [10, 44], [36, 44], [28, 48], [50, 42], [42, 56],
+        [6, 9], [20, 8], [30, 9], [34, 12],
+        [42, 21], [52, 25], [36, 28], [20, 28],
+        [10, 35], [46, 40], [28, 46], [16, 46],
+        [34, 44], [50, 44], [24, 56], [32, 55],
+        [54, 56], [42, 56],
     ];
     for (const [tc, tr] of treePlacements) {
-        if (tr < MAP_ROWS && tc < MAP_COLS &&
-            (m[tr][tc] === T.FIELD_GRASS || m[tr][tc] === T.GRASS_PLAIN)) {
+        if (m[tr][tc] === T.FIELD_GRASS || m[tr][tc] === T.GRASS_PLAIN) {
             m[tr][tc] = T.FOREST_EDGE;
         }
     }
@@ -359,14 +245,7 @@ function createCollisionMap(groundMap) {
     const cm = Array.from({ length: MAP_ROWS }, () => new Array(MAP_COLS).fill(0));
     for (let r = 0; r < MAP_ROWS; r++) {
         for (let c = 0; c < MAP_COLS; c++) {
-            if (COLLISION_TILES.has(groundMap[r][c])) {
-                cm[r][c] = 1;
-            }
-        }
-    }
-    // Doors are passable
-    for (let r = 0; r < MAP_ROWS; r++) {
-        for (let c = 0; c < MAP_COLS; c++) {
+            if (COLLISION_TILES.has(groundMap[r][c])) cm[r][c] = 1;
             if (groundMap[r][c] === T.DOOR) cm[r][c] = 0;
         }
     }
@@ -375,6 +254,49 @@ function createCollisionMap(groundMap) {
 
 const groundMap = createGroundMap();
 const collisionMap = createCollisionMap(groundMap);
+
+function zoneAt(x, y) {
+    for (const z of ZONES) {
+        if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h) return z.name;
+    }
+    return null;
+}
+
+// ============================================================
+// LITTLE SOUNDS (WebAudio, no asset files)
+// ============================================================
+let audioCtx = null;
+function ensureAudio() {
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { /* sound is optional */ }
+    return audioCtx;
+}
+function tone(freq, delay, dur, vol, type) {
+    const a = ensureAudio();
+    if (!a) return;
+    try {
+        const o = a.createOscillator();
+        const g = a.createGain();
+        o.type = type || 'sine';
+        o.frequency.value = freq;
+        const t0 = a.currentTime + delay;
+        g.gain.setValueAtTime(vol || 0.12, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+        o.connect(g);
+        g.connect(a.destination);
+        o.start(t0);
+        o.stop(t0 + dur);
+    } catch (e) { /* sound is optional */ }
+}
+function playPickup() {
+    tone(880, 0, 0.12);
+    tone(1318, 0.07, 0.18);
+}
+function playFanfare() {
+    [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.15, 0.35, 0.15, 'triangle'));
+}
 
 // ============================================================
 // SCENES
@@ -385,7 +307,14 @@ class BootScene extends Phaser.Scene {
 
     preload() {
         this.textures.addCanvas('tiles', generateTileset());
-        this.textures.addCanvas('player', generatePlayerSprite());
+        this.textures.addCanvas('strawberry', generateStrawberry());
+
+        this.textures.addCanvas('player', generatePlayerSheet());
+        const tex = this.textures.get('player');
+        ['down', 'left', 'right', 'up'].forEach((d, i) => {
+            tex.add(d + '0', 0, i * 32, 0, 16, 16);
+            tex.add(d + '1', 0, i * 32 + 16, 0, 16, 16);
+        });
     }
 
     create() { this.scene.start('GameScene'); }
@@ -394,11 +323,13 @@ class BootScene extends Phaser.Scene {
 class GameScene extends Phaser.Scene {
     constructor() {
         super({ key: 'GameScene' });
-        // Player starts at Skotlannintie (near location 9)
-        this.playerGridX = 38;
-        this.playerGridY = 54;
+        this.playerGridX = HOME.x;
+        this.playerGridY = HOME.y;
         this.isMoving = false;
         this.moveSpeed = 120;
+        this.facing = 'down';
+        this.berryCount = 0;
+        this.currentZone = null;
     }
 
     create() {
@@ -421,17 +352,56 @@ class GameScene extends Phaser.Scene {
         mapCanvas.refresh();
         this.add.image(0, 0, 'mapCanvas').setOrigin(0, 0);
 
-        // Player sprite
-        this.player = this.add.image(
+        // Road name labels, like on the map app
+        const labelStyle = {
+            fontFamily: 'Verdana, sans-serif',
+            fontSize: '9px',
+            color: '#FFFFFF',
+        };
+        this.add.text(30 * TS, 54 * TS, 'Kemiöntie 183', labelStyle)
+            .setOrigin(0.5).setStroke('#37474F', 3).setDepth(5).setResolution(3);
+        this.add.text(20.6 * TS, 12 * TS, 'Nurkkilantie', labelStyle)
+            .setOrigin(0.5).setAngle(-90).setStroke('#37474F', 3).setDepth(5).setResolution(3);
+        this.add.text(13.5 * TS, 9.3 * TS, 'Tildan koti', {
+            fontFamily: 'Verdana, sans-serif',
+            fontSize: '8px',
+            color: '#FFF59D',
+        }).setOrigin(0.5).setStroke('#5D4037', 3).setDepth(5).setResolution(3);
+
+        // Strawberries
+        this.berries = new Map();
+        for (const [bx, by] of STRAWBERRIES) {
+            const s = this.add.image(bx * TS + TS / 2, by * TS + TS / 2, 'strawberry').setDepth(8);
+            this.tweens.add({
+                targets: s, y: s.y - 2, duration: 600,
+                yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+            });
+            this.berries.set(bx + ',' + by, s);
+        }
+
+        // Walk animations
+        for (const d of ['down', 'left', 'right', 'up']) {
+            this.anims.create({
+                key: 'walk-' + d,
+                frames: [{ key: 'player', frame: d + '0' }, { key: 'player', frame: d + '1' }],
+                frameRate: 8,
+                repeat: -1,
+            });
+        }
+
+        // Player sprite (Tilda)
+        this.player = this.add.sprite(
             this.playerGridX * TS + TS / 2,
             this.playerGridY * TS + TS / 2,
-            'player'
+            'player', 'down0'
         );
         this.player.setDepth(10);
 
-        // Camera
+        // Camera: zoomed in so the world feels big
         this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
         this.cameras.main.setBounds(0, 0, MAP_COLS * TS, MAP_ROWS * TS);
+        this.cameras.main.setZoom(3);
+        this.cameras.main.setRoundPixels(true);
 
         // WASD + Arrow key input
         this.keys = {
@@ -441,6 +411,14 @@ class GameScene extends Phaser.Scene {
             D: this.input.keyboard.addKey('D'),
         };
         this.cursors = this.input.keyboard.createCursorKeys();
+
+        // Unlock audio on first interaction
+        this.input.once('pointerdown', ensureAudio);
+        this.input.keyboard.once('keydown', ensureAudio);
+
+        this.currentZone = zoneAt(this.playerGridX, this.playerGridY);
+
+        this.scene.launch('UIScene');
     }
 
     update() {
@@ -453,31 +431,131 @@ class GameScene extends Phaser.Scene {
         else if (this.keys.W.isDown || this.cursors.up.isDown) dy = -1;
         else if (this.keys.S.isDown || this.cursors.down.isDown) dy = 1;
 
-        if (dx !== 0 || dy !== 0) {
-            const newX = this.playerGridX + dx;
-            const newY = this.playerGridY + dy;
-
-            if (newX < 0 || newX >= MAP_COLS || newY < 0 || newY >= MAP_ROWS ||
-                collisionMap[newY][newX] === 1) {
-                return;
+        // Touch / mouse: hold to walk toward the pointer
+        if (dx === 0 && dy === 0 && this.input.activePointer.isDown) {
+            const p = this.input.activePointer.positionToCamera(this.cameras.main);
+            const ddx = p.x - this.player.x;
+            const ddy = p.y - this.player.y;
+            if (Math.abs(ddx) > 10 || Math.abs(ddy) > 10) {
+                if (Math.abs(ddx) > Math.abs(ddy)) dx = Math.sign(ddx);
+                else dy = Math.sign(ddy);
             }
-
-            this.isMoving = true;
-            this.playerGridX = newX;
-            this.playerGridY = newY;
-
-            const TS = TILE_SIZE;
-            this.tweens.add({
-                targets: this.player,
-                x: newX * TS + TS / 2,
-                y: newY * TS + TS / 2,
-                duration: this.moveSpeed,
-                ease: 'Linear',
-                onComplete: () => {
-                    this.isMoving = false;
-                }
-            });
         }
+
+        if (dx !== 0 || dy !== 0) {
+            this.tryMove(dx, dy);
+        } else if (this.player.anims.isPlaying) {
+            this.player.anims.stop();
+            this.player.setFrame(this.facing + '0');
+        }
+    }
+
+    tryMove(dx, dy) {
+        this.facing = dx < 0 ? 'left' : dx > 0 ? 'right' : dy < 0 ? 'up' : 'down';
+
+        const newX = this.playerGridX + dx;
+        const newY = this.playerGridY + dy;
+
+        if (newX < 0 || newX >= MAP_COLS || newY < 0 || newY >= MAP_ROWS ||
+            collisionMap[newY][newX] === 1) {
+            // Blocked: just turn to face that way
+            this.player.anims.stop();
+            this.player.setFrame(this.facing + '0');
+            return;
+        }
+
+        this.isMoving = true;
+        this.playerGridX = newX;
+        this.playerGridY = newY;
+        this.player.anims.play('walk-' + this.facing, true);
+
+        const TS = TILE_SIZE;
+        this.tweens.add({
+            targets: this.player,
+            x: newX * TS + TS / 2,
+            y: newY * TS + TS / 2,
+            duration: this.moveSpeed,
+            ease: 'Linear',
+            onComplete: () => {
+                this.isMoving = false;
+                this.onArrive(newX, newY);
+            }
+        });
+    }
+
+    onArrive(x, y) {
+        // Strawberry pickup
+        const key = x + ',' + y;
+        const berry = this.berries.get(key);
+        if (berry) {
+            this.berries.delete(key);
+            this.tweens.add({
+                targets: berry, y: berry.y - 10, alpha: 0, scale: 1.5,
+                duration: 250, onComplete: () => berry.destroy(),
+            });
+            this.berryCount++;
+            playPickup();
+            this.game.events.emit('berries', this.berryCount, STRAWBERRIES.length);
+            if (this.berryCount === STRAWBERRIES.length) {
+                playFanfare();
+                this.game.events.emit('banner', 'Hienoa, Tilda!\nLöysit kaikki mansikat! 🍓🎉', 6000);
+            }
+        }
+
+        // Place name banners
+        const zone = zoneAt(x, y);
+        if (zone && zone !== this.currentZone) {
+            this.game.events.emit('banner', zone);
+        }
+        this.currentZone = zone;
+    }
+}
+
+class UIScene extends Phaser.Scene {
+    constructor() { super({ key: 'UIScene' }); }
+
+    create() {
+        this.berryText = this.add.text(14, 12, 'Mansikat: 0/' + STRAWBERRIES.length + ' 🍓', {
+            fontFamily: 'Verdana, sans-serif',
+            fontSize: '26px',
+            color: '#FFFFFF',
+        }).setStroke('#33691E', 6);
+
+        this.banner = this.add.text(512, 120, '', {
+            fontFamily: 'Verdana, sans-serif',
+            fontSize: '34px',
+            color: '#FFF8E1',
+            align: 'center',
+        }).setOrigin(0.5).setStroke('#33691E', 8).setAlpha(0);
+
+        this.hint = this.add.text(512, 985, 'Liiku nuolinäppäimillä tai koskettamalla', {
+            fontFamily: 'Verdana, sans-serif',
+            fontSize: '20px',
+            color: '#FFFFFF',
+        }).setOrigin(0.5).setStroke('#000000', 4).setAlpha(0.9);
+        this.time.delayedCall(7000, () => {
+            this.tweens.add({ targets: this.hint, alpha: 0, duration: 800 });
+        });
+
+        this.game.events.on('berries', (n, total) => {
+            this.berryText.setText('Mansikat: ' + n + '/' + total + ' 🍓');
+            this.tweens.add({ targets: this.berryText, scale: 1.2, duration: 120, yoyo: true });
+        });
+        this.game.events.on('banner', (text, hold) => this.showBanner(text, hold));
+
+        this.showBanner('Tervetuloa Nurkkilaan, Tilda! 🌼', 3500);
+    }
+
+    showBanner(text, hold) {
+        if (this.bannerTween) this.bannerTween.stop();
+        this.banner.setText(text).setAlpha(0);
+        this.bannerTween = this.tweens.add({
+            targets: this.banner,
+            alpha: 1,
+            duration: 350,
+            hold: hold || 2200,
+            yoyo: true,
+        });
     }
 }
 
@@ -490,7 +568,7 @@ const config = {
     height: 1024,
     pixelArt: true,
     backgroundColor: '#1B5E20',
-    scene: [BootScene, GameScene],
+    scene: [BootScene, GameScene, UIScene],
     scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
